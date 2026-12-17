@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>Sidebrain — suggestions</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --accent: #0a84ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #f5f5f7; --muted: #98989d; --line: #3a3a3c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px; font: 13px -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; height: 100vh; }
+  h1 { font-size: 14px; margin: 0 0 4px; }
+  .hint { color: var(--muted); margin: 0 0 10px; }
+  #list { flex: 1; overflow: auto; border-top: 1px solid var(--line); }
+  label { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .kind { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); text-transform: uppercase; margin-right: 6px; }
+  .what { font-weight: 600; }
+  .why, .ev { color: var(--muted); margin-top: 2px; }
+  .ev { font-style: italic; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  button { font: inherit; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+  <h1>What Sidebrain learned from your dictations</h1>
+  <p class="hint">Checked = apply. Unchecked = reject (it won't come back). TERM teaches the spelling, REPLACE always swaps, PROMPT tells whisper to expect the word.</p>
+  <div id="list"></div>
+  <div class="row"><button id="later">Later</button><button id="go" class="primary">Apply checked, reject the rest</button></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let items = [];
+  async function load() {
+    items = await window.learn.list();
+    $("list").innerHTML = "";
+    if (!items.length) { $("list").textContent = "Nothing to review."; $("go").disabled = true; return; }
+    for (const s of items) {
+      const l = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.dataset.id = s.id;
+      const d = document.createElement("div");
+      const top = document.createElement("div");
+      const k = document.createElement("span"); k.className = "kind"; k.textContent = s.kind;
+      const w = document.createElement("span"); w.className = "what"; w.textContent = s.kind === "replace" ? `${s.from} → ${s.to}` : s.to;
+      top.append(k, w);
+      const why = document.createElement("div"); why.className = "why"; why.textContent = s.why || "";
+      d.append(top, why);
+      if (s.evidence && s.evidence.length) { const ev = document.createElement("div"); ev.className = "ev"; ev.textContent = s.evidence.map((e) => `“${e}”`).join("  "); d.append(ev); }
+      l.append(cb, d);
+      $("list").append(l);
+    }
+  }
+  $("later").onclick = () => window.learn.close();
+  $("go").onclick = async () => {
+    const boxes = [...document.querySelectorAll("#list input")];
+    await window.learn.decide({ apply: boxes.filter((b) => b.checked).map((b) => +b.dataset.id), reject: boxes.filter((b) => !b.checked).map((b) => +b.dataset.id) });
+    window.learn.close();
+  };
+  document.addEventListener("keydown", (e) => e.key === "Escape" && window.learn.close());
+  load();
+</script>
+</body>
+</html>

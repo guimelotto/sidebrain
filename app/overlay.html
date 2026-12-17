@@ -1,0 +1,147 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { display: flex; align-items: flex-end; justify-content: center; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  #bar {
+    width: 100%; box-sizing: border-box; padding: 9px 16px; border-radius: 14px;
+    background: rgba(28, 28, 30, 0.82); color: rgba(255, 255, 255, 0.95);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+    display: flex; gap: 10px; align-items: flex-start;
+    opacity: 0; transform: translateY(8px) scale(0.98);
+    transition: opacity 220ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  #bar.on { opacity: 1; transform: none; }
+  #bar.final #text { color: rgba(255, 255, 255, 0.6); }
+  /* Fixed two lines, filled from the top. When the text is longer, fit() drops the oldest words and starts with "…". */
+  #text { flex: 1; min-width: 0; height: 2.8em; overflow: hidden; }
+  #words:empty::before { content: "listening…"; color: rgba(255, 255, 255, 0.5); }
+  /* Waveform mode: the same bar, with the mic level scrolling right to left instead of words. */
+  #wave { display: none; width: 100%; height: 100%; }
+  #bar.wave #words { display: none !important; }
+  #bar.wave #wave { display: block; }
+  /* Pulse mode: one small circle, centered at the bar's height, that swells with the voice. */
+  #orb {
+    /* 64 px, but feathered: solid to ~40 px across, then fading out, so there is no hard rim.
+       Center stays where the 44 px orb was (30 px above the bottom). */
+    position: absolute; left: 50%; bottom: -2px; width: 64px; height: 64px; margin-left: -32px;
+    border-radius: 50%; background: rgba(28, 28, 30, 0.8);
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 62%, transparent 100%);
+    mask-image: radial-gradient(circle closest-side, #000 62%, transparent 100%);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+    opacity: 0; transform: scale(0.6);
+    transition: opacity 220ms ease, transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1.2);
+    --l: 0;
+  }
+  #orb.on { opacity: 1; transform: none; }
+  #orb::before, #orb::after { content: ""; position: absolute; inset: 0; margin: auto; border-radius: 50%; }
+  #orb::after { /* the core */
+    width: 16px; height: 16px; background: rgba(255, 255, 255, 0.92);
+    transform: scale(calc(0.55 + var(--l) * 1.45)); transition: transform 55ms linear, background 200ms;
+  }
+  #orb::before { /* soft halo */
+    width: 16px; height: 16px; background: rgba(255, 255, 255, 0.28);
+    transform: scale(calc(0.9 + var(--l) * 1.75)); opacity: calc(0.15 + var(--l) * 0.85);
+    transition: transform 80ms ease-out, opacity 80ms ease-out;
+  }
+  /* Released: a dimmed core that breathes (≈ 8 → 18 px) until the paste. */
+  #orb.final::after { background: rgba(255, 255, 255, 0.45); transform: scale(0.75); animation: breathe 1.4s ease-in-out infinite; }
+  #orb.final::before { opacity: 0; }
+  @keyframes breathe { 0%, 100% { transform: scale(1.1); } 50% { transform: scale(0.5); } }
+  /* Rainbow pulse (D54): hue rings from the center out, cycling through the colors. */
+  #orb.rainbow::after { background: radial-gradient(circle, #fff 0 12%, hsl(0 95% 66%) 30%, hsl(55 95% 62%) 48%, hsl(130 80% 58%) 64%, hsl(200 95% 62%) 80%, hsl(285 90% 68%) 100%); }
+  #orb.rainbow::before { background: radial-gradient(circle, hsl(200 95% 65% / 0.55), hsl(320 90% 65% / 0.35) 60%, hsl(40 95% 60% / 0.2)); }
+  #orb.rainbow { animation: hue 1.6s linear infinite; }
+  #orb.rainbow.final::after { opacity: 0.55; }
+  @keyframes hue { to { filter: hue-rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="orb"></div><div id="bar"><span id="text"><span id="words" style="display: block"></span><canvas id="wave"></canvas></span></div>
+<script>
+  const bar = document.getElementById("bar");
+  const box = document.getElementById("text");
+  const words = document.getElementById("words");
+
+  // Show as much of the END of the text as fits in two lines: drop words from the
+  // start (binary search on how many) and mark the cut with "…".
+  function fit(text) {
+    words.textContent = text;
+    if (words.offsetHeight <= box.clientHeight) return;
+    const parts = text.split(" ");
+    let lo = 1, hi = parts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      words.textContent = "…" + parts.slice(mid).join(" ");
+      if (words.offsetHeight <= box.clientHeight) hi = mid;
+      else lo = mid + 1;
+    }
+    words.textContent = "…" + parts.slice(lo).join(" ");
+  }
+  // Waveform: one bar per level message, newest on the right, mirrored around the middle.
+  const wave = document.getElementById("wave");
+  const ctx = wave.getContext("2d");
+  const STEP = 6; // px per bar (4 wide + 2 gap)
+  let levels = [];
+  let final = false;
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = box.clientWidth, h = box.clientHeight;
+    if (wave.width !== w * dpr || wave.height !== h * dpr) { wave.width = w * dpr; wave.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = final ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.9)";
+    const n = Math.floor(w / STEP);
+    const shown = levels.slice(-n);
+    const x0 = w - shown.length * STEP;
+    shown.forEach((v, i) => {
+      const bh = Math.max(3, v * (h - 4));
+      ctx.beginPath();
+      ctx.roundRect(x0 + i * STEP, (h - bh) / 2, STEP - 2, bh, 2);
+      ctx.fill();
+    });
+  }
+  const orb = document.getElementById("orb");
+  let mode = "text";
+  let orbLevel = 0;
+  let rainbow = false;
+  window.overlay.onLevel((v) => {
+    if (final) return;
+    if (mode === "pulse") {
+      // More sensitive than the waveform: stretch the speech range (~-50..-27 dBFS) to the
+      // full swell, and let it fall back fast so each syllable shows.
+      const t = Math.min(1, Math.max(0, (v - 0.1) / 0.55));
+      orbLevel = t > orbLevel ? t : orbLevel * 0.3 + t * 0.7;
+      orb.style.setProperty("--l", orbLevel.toFixed(3));
+      return;
+    }
+    const prev = levels.length ? levels[levels.length - 1] : 0;
+    levels.push(v > prev ? v : prev * 0.35 + v * 0.65); // quick rise, softer fall
+    if (levels.length > 400) levels = levels.slice(-200);
+    draw();
+  });
+  window.overlay.onUpdate((msg) => {
+    const { text, state } = msg;
+    if (state !== "hidden") mode = msg.mode || "text"; // keep the mode while fading out
+    const isWave = mode === "wave";
+    final = state === "final";
+    const cls = state === "hidden" ? "" : state === "final" ? "on final" : "on";
+    if (state !== "hidden") rainbow = Boolean(msg.rainbow);
+    if (mode === "pulse") {
+      orb.className = cls + (rainbow ? " rainbow" : "");
+      bar.className = "";
+      if (state !== "listening") { orbLevel = 0; orb.style.setProperty("--l", "0"); }
+      return;
+    }
+    orb.className = "";
+    if (isWave) draw();
+    else if (state !== "hidden") fit(String(text || "").replace(/^…/, "")); // the old text stays while it fades
+    bar.className = cls + (isWave ? " wave" : "");
+    if (state === "hidden") levels = [];
+  });
+</script>
+</body>
+</html>

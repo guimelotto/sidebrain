@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run the hermetic test suite before every push. Catches regressions before they
+# reach the remote. Bypass intentionally with:  git push --no-verify
+echo "▶ running tests before push…"
+if ! npm test --silent; then
+  echo "✗ tests failed — push aborted. Fix them, or override with: git push --no-verify"
+  exit 1
+fi
+echo "✓ tests passed — pushing"

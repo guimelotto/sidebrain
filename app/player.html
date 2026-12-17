@@ -1,0 +1,182 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  body { display: flex; align-items: center; justify-content: center; font: 13px/1.35 -apple-system, system-ui, sans-serif; }
+  #bar {
+    width: calc(100% - 8px); height: calc(100% - 8px); box-sizing: border-box; padding: 0 12px; border-radius: 16px;
+    background: rgba(28, 28, 30, 0.86); color: rgba(255, 255, 255, 0.95);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+    display: flex; align-items: center; gap: 6px;
+    -webkit-app-region: drag; /* drag the player anywhere */
+    opacity: 0; transform: translateY(8px) scale(0.98);
+    transition: opacity 220ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  #bar.on { opacity: 1; transform: none; }
+  button {
+    -webkit-app-region: no-drag; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center;
+    transition: background 120ms;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.12); }
+  button:active { background: rgba(255, 255, 255, 0.2); }
+  button svg { width: 16px; height: 16px; fill: currentColor; }
+  #play { width: 38px; height: 38px; background: rgba(255, 255, 255, 0.14); }
+  #play svg { width: 18px; height: 18px; }
+  #speed { width: auto; min-width: 40px; padding: 0 8px; border-radius: 12px; font: 600 12px -apple-system, system-ui, sans-serif; color: rgba(255, 255, 255, 0.8); }
+  #close svg { width: 12px; height: 12px; opacity: 0.7; }
+  #mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 6px; }
+  #line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, 0.92); transition: opacity 180ms; }
+  #line.wait { opacity: 0.5; }
+  #meta { display: flex; align-items: center; gap: 8px; }
+  #track { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+  #fill { height: 100%; width: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.85); transition: width 200ms linear; }
+  #count { font-size: 11px; color: rgba(255, 255, 255, 0.5); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="prev" title="Previous sentence"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+  <button id="play" title="Play / pause"><svg viewBox="0 0 16 16" id="icon"></svg></button>
+  <button id="next" title="Next sentence"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+  <div id="mid">
+    <div id="line" class="wait">Starting the voice…</div>
+    <div id="meta"><div id="track"><div id="fill"></div></div><span id="count"></span></div>
+  </div>
+  <button id="speed" title="Speed">1×</button>
+  <button id="close" title="Stop"><svg viewBox="0 0 16 16"><path d="M3.3 2 8 6.7 12.7 2 14 3.3 9.3 8l4.7 4.7-1.3 1.3L8 9.3 3.3 14 2 12.7 6.7 8 2 3.3z"/></svg></button>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const bar = $("bar");
+  const audio = $("audio");
+  const PLAY = '<path d="M4 2v12l10-6z"/>';
+  const PAUSE = '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>';
+  const SPEEDS = [1, 1.25, 1.5, 2];
+  let s = null; // { id, chunks, speed }
+  let i = 0;
+  let paused = false;
+  let url = null;
+  let gapTimer = null;
+
+  function icon() {
+    $("icon").innerHTML = paused ? PLAY : PAUSE;
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = paused ? "paused" : "playing";
+  }
+  function progress() {
+    if (!s) return;
+    const n = s.chunks.length;
+    const part = audio.duration ? Math.min(1, audio.currentTime / audio.duration) : 0;
+    $("fill").style.width = (((i + part) / n) * 100).toFixed(2) + "%";
+    $("count").textContent = `${Math.min(i + 1, n)}/${n}`;
+  }
+  function meta() {
+    if (!("mediaSession" in navigator) || !s) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: s.chunks[i] ? s.chunks[i].text : "", artist: "Sidebrain · read aloud", album: s.title });
+  }
+
+  async function play(k) {
+    if (!s) return;
+    clearTimeout(gapTimer);
+    if (k >= s.chunks.length) return finish();
+    i = Math.max(0, k);
+    const id = s.id;
+    $("line").textContent = s.chunks[i].text;
+    $("line").classList.add("wait");
+    progress();
+    meta();
+    const wav = await window.player.chunk(id, i);
+    if (!s || s.id !== id || i !== k) return; // skipped or stopped meanwhile
+    if (!wav || wav.error) {
+      $("line").textContent = "⚠️ " + ((wav && wav.error) || "voice unavailable");
+      return setTimeout(close, 4000);
+    }
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    audio.src = url;
+    audio.playbackRate = s.speed;
+    audio.preservesPitch = true;
+    $("line").classList.remove("wait");
+    if (!paused) audio.play().catch(() => {});
+  }
+
+  function finish() {
+    paused = true;
+    icon();
+    $("fill").style.width = "100%";
+    setTimeout(close, 700);
+  }
+  function close() {
+    reset();
+    window.player.close();
+  }
+  function reset() {
+    clearTimeout(gapTimer);
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    s = null;
+    bar.className = "";
+  }
+
+  function toggle() {
+    if (!s) return;
+    paused = !paused;
+    icon();
+    if (paused) audio.pause();
+    else if (audio.src && !audio.ended) audio.play().catch(() => {});
+    else play(i + 1);
+  }
+  function prev() {
+    if (!s) return;
+    if (audio.currentTime > 2 / Math.max(1, s.speed)) { audio.currentTime = 0; return; }
+    play(i - 1);
+  }
+  const next = () => s && play(i + 1);
+
+  audio.addEventListener("ended", () => {
+    if (!s) return;
+    const n = s.chunks[i + 1];
+    gapTimer = setTimeout(() => play(i + 1), n && n.para ? 350 / s.speed : 0); // a breath between paragraphs
+  });
+  audio.addEventListener("timeupdate", progress);
+
+  $("play").onclick = toggle;
+  $("prev").onclick = prev;
+  $("next").onclick = next;
+  $("close").onclick = close;
+  $("speed").onclick = () => {
+    if (!s) return;
+    s.speed = SPEEDS[(SPEEDS.indexOf(s.speed) + 1) % SPEEDS.length];
+    audio.playbackRate = s.speed;
+    $("speed").textContent = s.speed + "×";
+    window.player.saveSpeed(s.speed);
+  };
+
+  if ("mediaSession" in navigator) {
+    const ms = navigator.mediaSession;
+    ms.setActionHandler("play", () => paused && toggle());
+    ms.setActionHandler("pause", () => !paused && toggle());
+    ms.setActionHandler("previoustrack", prev);
+    ms.setActionHandler("nexttrack", next);
+    ms.setActionHandler("stop", close);
+  }
+
+  window.player.onStart((start) => {
+    reset();
+    s = { ...start };
+    paused = false;
+    $("speed").textContent = s.speed + "×";
+    icon();
+    requestAnimationFrame(() => (bar.className = "on"));
+    play(0);
+  });
+  window.player.onStop(reset);
+  window.player.onToggle(toggle);
+</script>
+</body>
+</html>

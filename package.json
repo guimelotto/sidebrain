@@ -1,0 +1,54 @@
+{
+  "name": "sidebrain",
+  "version": "1.6.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Guilherme Melotto",
+  "type": "module",
+  "main": "app/main.js",
+  "description": "Local-first voice & audio toolkit for macOS: dictation, meeting notes, read-aloud and an English tutor, all on-device.",
+  "bin": {
+    "brain": "bin/brain.js",
+    "sidebrain": "bin/brain.js"
+  },
+  "scripts": {
+    "brain": "node bin/brain.js",
+    "app": "electron app/main.js",
+    "keycodes": "node scripts/keycodes.mjs",
+    "build:systap": "mkdir -p native/build && swiftc -O native/systap/main.swift -o native/build/systap",
+    "build:trayicons": "mkdir -p native/build && swiftc -O native/trayicons/main.swift -o native/build/trayicons",
+    "tray:preview": "node scripts/tray-preview.mjs",
+    "build:app": "npm run build:systap && npm run build:trayicons && electron-builder --mac dir -c.appId=\"$(node scripts/app-id.mjs)\" -c.extraMetadata.brainHome=\"$(pwd)\"",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "build": {
+    "appId": "app.sidebrain.local",
+    "productName": "Sidebrain",
+    "npmRebuild": false,
+    "files": [
+      "app/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": "dir",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAudioCaptureUsageDescription": "Sidebrain records the call audio (with your mic) when you start a meeting recording, to write local meeting notes."
+      }
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.102.0",
+    "commander": "^15.0.0",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "electron": "^42.4.0",
+    "electron-builder": "^26.15.2"
+  }
+}

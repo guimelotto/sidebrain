@@ -1,0 +1,22 @@
+{
+  "_note": "Copy to config.local.json (gitignored) and fill in. Deep-merged over config.json, so list only what you change. Delete any line you don't need.",
+  "app": {
+    "device": ":MacBook Pro Microphone",
+    "nodePath": null
+  },
+  "dictate": {
+    "defaultLanguage": "auto",
+    "languages": ["pt", "en"],
+    "enhancePrompt": "Rewrite the user's dictated {language} text in Your Name's natural writing voice. ... (names you use, style rules)"
+  },
+  "meeting": {
+    "owner": "Your Name",
+    "exportDir": "~/notes/meetings"
+  },
+  "models": {
+    "subscription": {
+      "bin": "claude",
+      "configDir": null
+    }
+  }
+}

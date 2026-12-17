@@ -1,0 +1,208 @@
+{
+  "_note": "Shared defaults. Personal settings (mic, name, voice prompt, paths) go in config.local.json — gitignored, deep-merged on top (D41). See config.local.example.json.",
+  "paths": {
+    "data": "data"
+  },
+  "whisper": {
+    "bin": "whisper-cli",
+    "model": "models/ggml-large-v3-turbo.bin",
+    "prompt": "",
+    "server": true,
+    "serverBin": "whisper-server",
+    "serverPort": 8178,
+    "vad": true,
+    "vadModel": "models/ggml-silero-v6.2.0.bin",
+    "preview": {
+      "enabled": true,
+      "model": "models/ggml-small-q5_1.bin",
+      "port": 8179,
+      "intervalMs": 350,
+      "minMs": 800,
+      "maxMs": 25000,
+      "_note": "D48: live preview while the dictate key is held. A second whisper-server (127.0.0.1:port, ~250 MB RAM) runs this small model with greedy decoding; every intervalMs (one request at a time) the audio so far goes to it and the text shows in a small overlay at the bottom of the screen. The pasted text still comes from the main model after release. Skipped quietly if the model file is missing. Tray toggle 'Live preview' (saved in data/preview.json) wins over enabled."
+    },
+    "_serverNote": "D28: the tray keeps one whisper-server on 127.0.0.1:serverPort with the model loaded (~1.9 GB RAM), so a dictation skips the ~0.5 s model load; the CLI falls back to whisper-cli if it isn't running. server=false turns it off. vad = Silero voice-activity detection (vadModel in models/): silence and room noise return nothing instead of a hallucinated 'Obrigado.'. Changing vad/vadModel needs an app restart.",
+    "_promptNote": "whisper-cli --prompt (initial prompt): a context seed that biases the RAW transcription toward this vocabulary/spelling and casing. Local, free. Keep it a short natural sentence — a long or odd prompt can make whisper hallucinate these words into audio that doesn't contain them. Set to \"\" to disable. It biases vocabulary/punctuation only; it cannot rewrite tone (that's dictate.enhancePrompt via the cloud)."
+  },
+  "models": {
+    "cloud": {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "effort": null,
+      "fallback": false,
+      "_modelNote": "Haiku 4.5 = fastest refine (~0.85 s vs ~1.3-2.2 s on Sonnet 5.5 at low effort). effort (low|medium|high) only applies to models that support it — Haiku 4.5 rejects it, keep null. fallback=true sends the server-side refusal fallback (Sonnet 5.5 / Opus 5.5 only). To go back: model claude-sonnet-5-5, effort low, fallback true."
+    },
+    "subscription": {
+      "bin": "claude",
+      "configDir": null,
+      "model": "sonnet",
+      "timeoutMs": 300000,
+      "_note": "D35: run Claude Code headless (`claude -p`) so the call uses the Claude plan, not the API key. The child gets no tools, MCP, hooks, settings or session, an empty cwd, and no ANTHROPIC_API_KEY / gateway env. bin = the claude binary (PATH lookup by default; \"~/\" ok). configDir picks which Claude Code login (CLAUDE_CONFIG_DIR); null = the default ~/.claude. ~4-5 s startup, so it's used for meeting summaries, not the live refine."
+    }
+  },
+  "app": {
+    "appId": "app.sidebrain.local",
+    "_appIdNote": "macOS bundle id stamped into brain.app by `npm run build:app` (scripts/app-id.mjs). macOS ties Accessibility, Microphone, System Audio Recording and Automation grants to it, so keep it the same across rebuilds; if you already have a brain.app built with another id, set that one in config.local.json to keep its grants.",
+    "device": null,
+    "minHoldMs": 1000,
+    "droppedKeyMs": 700,
+    "pendingMaxMs": 20000,
+    "devicePollMs": 10000,
+    "liveMic": true,
+    "lockEnabled": true,
+    "doubleTapMaxPressMs": 250,
+    "doubleTapGapMs": 350,
+    "lockMaxMs": 300000,
+    "escCancels": true,
+    "sounds": {
+      "enabled": true,
+      "volume": 0.25,
+      "start": "Tink",
+      "lock": "Morse",
+      "stop": "Pop",
+      "cancel": "Basso"
+    },
+    "_lockNote": "D31: double-tap Right ⌥ locks the recording on (🔴) — a tap stops it, Esc cancels without pasting. A lock needs a first press ≤ doubleTapMaxPressMs and a second press within doubleTapGapMs of its release, so a key that drops after a long hold (D25) never locks. lockMaxMs auto-stops a forgotten lock (5 min).",
+    "_soundsNote": "D32: quiet system sounds (/System/Library/Sounds/<name>.aiff, or a file path; null = none). enabled is the default only — the tray 'Sounds' toggle is saved in data/sounds.json and wins.",
+    "preRollMs": 1000,
+    "tailMs": 300,
+    "dictateKeycode": null,
+    "toggleModifierKeycode": 3640,
+    "toggleModifierEnabled": true,
+    "langToggleKeycode": null,
+    "enhanceToggleKeycode": null,
+    "fixKeycode": null,
+    "nodePath": null,
+    "trayIcons": {},
+    "_trayIconsNote": "D60: the menu bar title is monochrome SF Symbols drawn by native/build/trayicons (npm run build:trayicons) — template images, so macOS tints them for light and dark bars. Defaults: brain (idle), waveform (key held), lock (locked), hourglass (processing), checkmark (pasted), exclamationmark.triangle (error), clipboard (copied), waveform.slash (nothing heard), doc.text (notes ready), phone (meeting), globe (auto language), sparkles / pencil / textformat (refine full / off / names). Override a slot with any SF Symbol name, e.g. {\"brain\": \"brain.head.profile\"}; a pinned language shows its code as text (PT), override with {\"pt\": \"BR\"}. An unknown symbol falls back to the default. Without the helper the title falls back to the old emoji. Replaces app.trayEmoji, which is no longer read.",
+    "_deviceNote": "avfoundation audio input. Prefer the device NAME (e.g. ':MacBook Pro Microphone') over an index like ':0' — indices shift when you plug/unplug devices, names don't. This is the PREFERRED mic: the tray's 🎙 Microphone menu (Automatic, the default) uses it when connected and falls back to the built-in mic when it isn't, re-checking every devicePollMs (D27). Pin another mic from that menu (saved in data/mic.json). List devices: `brain devices`. If dictation returns 'you' or '. . .', the mic is recording silence: wrong/muted device, or brain lacks Microphone permission (System Settings > Privacy & Security > Microphone). null = no preferred mic (built-in). Set yours in config.local.json.",
+    "_pasteGateNote": "Pastes are gated (src/paste-queue.js, D25): a transcript waits until the dictate key is UP and nothing is still transcribing, then everything queued goes out as one block. Without this, a transcript finishing while you already hold the key again sends Cmd+V as Option+Cmd+V — which pastes nothing — and a hold that split in two pasted only its tail. droppedKeyMs (700) is only a LOG threshold: a re-press sooner than this is flagged in data/app.log as the key dropping mid-sentence rather than a deliberate second dictation. pendingMaxMs (20000) is the failsafe — if a keyup is ever missed, queued text is pasted anyway instead of waiting forever.",
+    "_liveMicNote": "Always-open mic (D26, src/capture.js LiveMic). One ffmpeg streams the mic into a memory ring that keeps the last preRollMs (1000) of audio; a Right ⌥ press starts the recording WITH that second already in it, so the first words are never lost to ffmpeg opening the mic (~0.3 s, up to ~3 s after the mic sat idle). tailMs (300) keeps recording briefly after release for audio still in the pipe. Audio stays in memory and ages out — nothing is saved or sent unless you hold the key. Cost: macOS shows the orange mic dot the whole time brain runs. liveMic=false = old behavior (fresh ffmpeg per press, mic only on while held).",
+    "_minHoldMsNote": "Minimum hold time (ms) before a recording is transcribed. Shorter holds are treated as an accidental key tap and ignored (nothing recorded/transcribed/pasted). Applies to both the note and dictate keys.",
+    "_dictateKeyNote": "Hold-to-talk for inline dictation (transcribe → paste at the cursor). null = Right Option (AltRight). Find another key with `npm run keycodes`.",
+    "_toggleKeysNote": "Find any key's code with `npm run keycodes` (press the key, read the code). toggleModifierKeycode 3640 = Right Option — the SAME key as dictate hold-to-talk: hold it + langToggleKeycode (null = Page Up) cycles language; hold it + enhanceToggleKeycode (null = Page Down) toggles refine; hold it + fixKeycode (null = Home) opens Fix last dictation (D47). Sharing the key is fine — when a toggle combo fires, the recording that the Right-Option keydown started is discarded (combo-abort), so it never transcribes. (null = Left Option/Alt instead.) The modifier avoids hijacking bare keys (uiohook is passive and does not swallow keys). Set toggleModifierEnabled=false to fire the toggle keys WITHOUT a modifier — good for unused numpad keys. Avoid calculator/screenshot keys: macOS usually consumes them and uiohook may not see them.",
+    "_nodePathNote": "Packaged app finds node via your login shell. If capture fails with 'node not found', set this to your node path (`which node`, e.g. ~/.nvm/versions/node/v22.x.x/bin/node)."
+  },
+  "dictate": {
+    "defaultLanguage": "auto",
+    "languages": [
+      "pt",
+      "en"
+    ],
+    "_languagesNote": "Allowed languages (D29). defaultLanguage auto = whisper detects the language, clamps it to this list (first entry = fallback), then transcribes pinned to it. The toggle cycles auto → pt → en to force one.",
+    "defaultEnhance": false,
+    "keepAudio": true,
+    "historyLimit": 10,
+    "logDays": 90,
+    "doubtThreshold": 0.5,
+    "defaultRefine": null,
+    "menuRecentCount": 10,
+    "enhancePrompt": "Rewrite the user's dictated {language} text in their natural writing voice. This is raw speech-to-text, so first fix grammar, spelling, and punctuation and drop filler and false starts. Adjust tone and phrasing only, never the meaning. Keep every fact, number, name, link, ID, and technical term exactly, and keep it in {language}.\n\nVoice:\n- conversational and clear. short sentences, contractions are fine.\n- don't overdo it: keep short input short, don't inflate a one-liner, and don't invent content, enthusiasm, or emoji.\n\nOutput ONLY the rewritten text, with no quotes, labels, greetings, sign-offs, emoji, or commentary.",
+    "_note": "Inline dictation (Right Option hold → paste at the cursor). languages = the cycle order for the language toggle; defaultLanguage must be one of them. defaultEnhance = refine on at startup. Refine sends the transcript to Claude (models.cloud.model) for a tone/grammar pass; with no ANTHROPIC_API_KEY the raw whisper text is pasted instead. enhancePrompt is that pass system prompt; blank = a built-in polish prompt. {language} is replaced with the active language name (English/Portuguese). Put your own voice prompt (names you use, style rules) in config.local.json, not here.",
+    "_historyNote": "keepAudio + historyLimit retain the last N inline-dictation recordings under data/dictation-raw/ (gitignored) so a bad transcription (e.g. a whisper hallucination loop) can be recovered instead of lost — the recording used to be deleted the instant it was transcribed. historyLimit bounds both the kept WAVs and the transcript manifest; menuRecentCount is how many the tray 'Recent dictations' submenu lists (click one → copies it back to the clipboard). keepAudio=false keeps transcripts but no audio; historyLimit=0 disables retention entirely. logDays (D47): every transcript (text only, no audio) also goes to data/dictation-log.jsonl and stays this many days, so `brain learn` can spot words whisper keeps getting wrong; 0 = no log. doubtThreshold (D49): words whisper scored below this probability are kept with the dictation as its doubt list (shown in the Fix window, read by `brain learn`). defaultRefine (D50): off | names | full at startup; null = follow defaultEnhance (true = full). The toggle cycles off → names → full; names = Claude may only swap misheard words for dictionary terms, checked in code."
+  },
+  "meeting": {
+    "systapBin": "native/build/systap",
+    "summaryBackend": "subscription",
+    "summaryModel": "claude-opus-5-5",
+    "summaryLanguage": "auto",
+    "owner": null,
+    "labels": {
+      "me": "Eu",
+      "others": "Outros"
+    },
+    "maxMinutes": 180,
+    "idleWarnMinutes": 90,
+    "restartGuardMs": 5000,
+    "_guardNote": "D42: idleWarnMinutes = notify when a recording has gone this long with no Meet call seen (a forgotten or mis-clicked one), then again every idleWarnMinutes; 0 = off. maxMinutes still stops it for good. restartGuardMs = a Start click this soon after a Stop is ignored (Stop and Start sit on the same menu spot, so a double click restarted a meeting). A recording started by hand while a Meet call is on is adopted by auto-record and stops with the call.",
+    "auto": {
+      "enabled": false,
+      "pollMs": 3000,
+      "startAfterMs": 6000,
+      "stopAfterMs": 30000,
+      "_note": "D39: auto-record Google Meet calls in Chrome. In a call = Chrome is capturing the mic (systap --mic-users) AND a Chrome tab is on meet.google.com/abc-defg-hij (AppleScript; first time asks 'brain wants to control Google Chrome' → Allow). Starts once that holds startAfterMs, stops once it's gone stopAfterMs (short drops don't split a meeting). Never takes over or stops a manual recording; a manual ■ Stop keeps it off until that call ends. Off by default in the shared config: it records calls on its own, so turn it on deliberately (config.local.json or the tray). enabled is the default only — the tray toggle is saved in data/meeting-auto.json and wins."
+    },
+    "menuRecentCount": 10,
+    "exportDir": null,
+    "_exportNote": "D37: after each summary, a copy goes to exportDir as <id>.md (YAML frontmatter: type, id, date, title, duration, transcript path) for other tools to read. A copy, not a symlink, so it survives meeting cleanup and sandboxed readers. Re-summarizing overwrites it. null = off. Backfill all: brain meeting export.",
+    "summaryPrompt": "",
+    "_note": "D35: tray '📞 Start meeting' records two tracks into data/meetings/<date-time>/ — me.wav (the mic) and others.wav (the Mac's sound, via native/build/systap, a Core Audio process tap; build it with `npm run build:systap`). Stop → whisper transcribes each track locally in ≤30 s chunks, each detected + clamped to dictate.languages (D36) → transcript.md ('Eu:' / 'Outros:' by time) → summary.md by Claude. summaryBackend subscription = your Claude plan via models.subscription; api = ANTHROPIC_API_KEY with models.cloud.model. summaryLanguage auto = the language of whoever spoke most; or pin 'pt'/'en'. summaryPrompt blank = the built-in one (src/meeting.js); {owner} {me} {others} {language} are filled in. maxMinutes auto-stops a forgotten recording. First run asks for 'System Audio Recording' permission."
+  },
+  "learn": {
+    "auto": true,
+    "everyHours": 24,
+    "minNew": 15,
+    "days": 14,
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "_note": "D51: brain learn. Claude (API key, this model) reads the last `days` of dictations (text only: what whisper heard, what was pasted, corrections, doubts) and suggests dictionary terms, safe replacements and whisper-prompt words. Nothing applies on its own: the tray's 'Review suggestions' window approves or rejects each one (rejected ones never come back). auto = the tray runs it at most every everyHours once minNew new dictations arrived. ~$0.01 per run on a day of dictation."
+  },
+  "tts": {
+    "model": "models/kokoro-v1.0.onnx",
+    "voicesFile": "models/voices-v1.0.bin",
+    "script": "native/tts/server.py",
+    "uv": "uv",
+    "port": 8180,
+    "voices": {
+      "pt": "pf_dora",
+      "en": "af_heart"
+    },
+    "idleMinutes": 10,
+    "clone": {
+      "lang": "pt",
+      "audio": "models/voice-pt.wav",
+      "text": "models/voice-pt.txt",
+      "model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
+    },
+    "_cloneNote": "D58: Portuguese in your own voice. Qwen3-TTS (MLX, ~2 GB while reading) copies the voice from a 10-25 s recording (audio, 24 kHz mono, quiet room, read at the pace you want to hear) and its exact transcript (text). Both files stay in models/ (gitignored). Missing files = Kokoro voices[lang] instead. clone=null turns it off.",
+    "_note": "D57: read aloud. Kokoro TTS (local, ~400 MB RAM while in use) behind a small server on 127.0.0.1:port, run with uv from the script header; started on the first read and stopped after idleMinutes without use. voices = Kokoro voice per language (pt-BR: pf_dora, pm_alex, pm_santa; en: af_heart, af_bella, am_michael, bf_emma...). The language is detected per text."
+  },
+  "english": {
+    "backend": "subscription",
+    "model": "claude-opus-5-5",
+    "explainLanguage": "auto",
+    "nativeLanguage": "Brazilian Portuguese",
+    "minWords": 40,
+    "blockWords": 1800,
+    "concurrency": 3,
+    "verbatimPrompt": "",
+    "autoAfterMeeting": false,
+    "pronunciation": {
+      "enabled": true,
+      "model": "facebook/wav2vec2-xlsr-53-espeak-cv-ft",
+      "script": "native/english/phonemes.py"
+    },
+    "tts": {
+      "enabled": true,
+      "voice": null
+    },
+    "_note": "D61: English tutor. `brain english review [<id>|--last|--since week|--all]` re-transcribes your English turns from me.wav literally (local whisper, cached in <meeting>/english/), sends the text (never audio) to Claude for corrections (backend subscription = `claude -p` on your plan, like meeting summaries; api = ANTHROPIC_API_KEY), checks pronunciation with a local phoneme model (experimental, via uv; ~1.3 GB download on first run), reads each correction with Kokoro, and writes <meeting>/english/report.html plus data/english/profile.json + report.html. explainLanguage auto = your first non-English dictate language. nativeLanguage = your first language, told to the reviewer; the habit list and pronunciation checks are tuned for Brazilian Portuguese speakers, so other languages get grammar corrections but less fitting habit labels. minWords = skip meetings where you said fewer English words. blockWords = words of your speech per Claude call. verbatimPrompt blank = the built-in disfluent prompt. autoAfterMeeting (off) = review each meeting right after its summary. On demand otherwise."
+  },
+  "pricing": {
+    "_comment": "USD per 1,000,000 tokens. Local models omitted = $0. Update when prices change.",
+    "claude-haiku-4-5": {
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    },
+    "claude-sonnet-5-5": {
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.2,
+      "cacheWrite": 2.5
+    },
+    "claude-sonnet-4-6": {
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 3.75
+    },
+    "claude-opus-4-8": {
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    }
+  }
+}

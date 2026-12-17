@@ -1,0 +1,18 @@
+{
+  "_note": "Example personal dictionary. The app copies this to dictionary.json (gitignored) the first time you open \"Edit dictionary…\"; edit that copy. \"words\": the exact spelling you want. Any match that differs only in case is fixed (github -> GitHub). All-lowercase words like \"deploy\" are only sent to the refine pass as a hint. \"replace\": what whisper writes (left) -> what it should be (right). Case does not matter on the left. Whole words only. Longest phrase wins. A broken file is ignored, never a crash.",
+  "words": [
+    "GitHub",
+    "DigitalOcean",
+    "Claude Code",
+    "Claude",
+    "MVP",
+    "deploy",
+    "commit"
+  ],
+  "replace": {
+    "digital ocean": "DigitalOcean",
+    "git hub": "GitHub",
+    "cloud code": "Claude Code",
+    "clode code": "Claude Code"
+  }
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>Read aloud</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --accent: #0a84ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #f5f5f7; --muted: #98989d; --line: #3a3a3c; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; padding: 14px 16px; font: 13px -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; }
+  textarea { flex: 1; width: 100%; padding: 10px; font: 14px/1.45 -apple-system, system-ui, sans-serif; color: inherit; border: 1px solid var(--line); border-radius: 8px; background: transparent; resize: none; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .hint { color: var(--muted); flex: 1; }
+  button { font: inherit; color: inherit; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<textarea id="text" placeholder="Paste a text to hear it…" spellcheck="false"></textarea>
+<div class="row">
+  <span class="hint" id="info"></span>
+  <button id="cancel">Cancel</button><button id="read" class="primary">Read ▶</button>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function info() {
+    const t = $("text").value.trim();
+    const words = t ? t.split(/\s+/).length : 0;
+    $("info").textContent = words ? `${words} words · about ${Math.max(1, Math.round(words / 160))} min · ⌘↩ reads` : "⌘↩ reads · Esc closes";
+    $("read").disabled = !words;
+  }
+  async function load() {
+    const { text } = await window.reader.init();
+    $("text").value = text || "";
+    info();
+    $("text").focus();
+    $("text").setSelectionRange(0, 0);
+    $("text").scrollTop = 0;
+  }
+  const read = () => $("text").value.trim() && window.reader.read($("text").value);
+  $("text").addEventListener("input", info);
+  $("read").onclick = read;
+  $("cancel").onclick = () => window.reader.close();
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") window.reader.close();
+    if (ev.key === "Enter" && ev.metaKey) read();
+  });
+  window.reader.onReload(load);
+  load();
+</script>
+</body>
+</html>
